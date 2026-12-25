@@ -1,0 +1,151 @@
+import { createClient } from "npm:@supabase/supabase-js@2.49.4";
+const env = (name:string) => Deno.env.get(name) || "";
+const url = env("SUPABASE_URL");
+const database = createClient(url, env("SUPABASE_SERVICE_ROLE_KEY"), {auth:{persistSession:false}});
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+const bytes = (n:number) => crypto.getRandomValues(new Uint8Array(n));
+const base64 = (value:Uint8Array) => btoa(String.fromCharCode(...value)).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
+const decode = (value:string) => Uint8Array.from(atob(value.replaceAll("-","+").replaceAll("_","/")),x=>x.charCodeAt(0));
+const secret = env("TUTORIES_SECRET");
+const keyBytes = secret ? decode(secret) : new Uint8Array();
+const hmacKey = keyBytes.length===32 ? await crypto.subtle.importKey("raw",keyBytes,{name:"HMAC",hash:"SHA-256"},false,["sign"]) : null;
+const aesBytes = hmacKey ? new Uint8Array(await crypto.subtle.sign("HMAC",hmacKey,encoder.encode("encryption-v1"))) : new Uint8Array();
+const aesKey = hmacKey ? await crypto.subtle.importKey("raw",aesBytes,"AES-GCM",false,["encrypt","decrypt"]) : null;
+async function hash(kind:string,value:string){
+  if(!hmacKey)throw Error("configuration");
+  return base64(new Uint8Array(await crypto.subtle.sign("HMAC",hmacKey,encoder.encode(kind+":"+value))));
+}
+async function encrypt(value:unknown){
+  if(!aesKey)throw Error("configuration");
+  const iv=bytes(12);
+  return base64(iv)+"."+base64(new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv},aesKey,encoder.encode(JSON.stringify(value)))));
+}
+async function decrypt(cipher:string){
+  if(!aesKey)throw Error("configuration");
+  const [iv,data]=cipher.split(".");
+  return JSON.parse(decoder.decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:decode(iv)},aesKey,decode(data))));
+}
+async function dispatch(op:string,p:Record<string,unknown>={}){
+  const {data,error}=await database.rpc("tutories_dispatch",{p_op:op,p});
+  if(error)throw Error("database");
+  return data;
+}
+const alphabet="23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+function suffix(){
+  let result="";
+  while(result.length<12){for(const b of bytes(16)){if(b<Math.floor(256/alphabet.length)*alphabet.length)result+=alphabet[b%alphabet.length];if(result.length===12)break}}
+  return result;
+}
+const clean=(value:unknown)=>typeof value==="string"?value.normalize("NFC").trim().replace(/\s+/gu," "):"";
+const invalid="No hem pogut validar el codi. Revisa’l o contacta amb el mestre";
+const validSlot=(day:unknown,time:unknown)=>typeof day==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(day)&&!Number.isNaN(Date.parse(day+"T12:00Z"))&&new Date(day+"T12:00Z").toISOString().slice(0,10)===day&&new Date(day+"T12:00Z").getUTCDay()===4&&["14:00","14:30"].includes(String(time));
+const uuid=(value:unknown)=>typeof value==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+const iso=(value:string)=>new Date(value).toISOString().replace(/[-:]/g,"").replace(/\.\d{3}Z$/,"Z");
+async function processNotices(){
+  const apiKey=env("RESEND_API_KEY"),from=env("MAIL_FROM"),to=env("MAIL_TO");
+  if(!apiKey||!from||!to)return;
+  const notices=await dispatch("notice_claim");
+  for(const n of notices){
+    try{
+      const day=new Intl.DateTimeFormat("ca-ES",{day:"numeric",month:"long",timeZone:"UTC"}).format(new Date(n.day+"T12:00Z"));
+      const change=n.kind==="confirmed"?"confirmada":"anul·lada";
+      const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+apiKey,"Content-Type":"application/json","Idempotency-Key":"tutories-"+n.id},body:JSON.stringify({from,to:[to],subject:"Tutoria "+change+" · "+day+" · "+n.time,text:"Tutoria núm. "+n.number+" "+change+".\n"+day+" · "+n.time+" – "+(n.time==="14:00"?"14:30":"15:00")+"\n"+env("SITE_URL")+"#/docent"})});
+      if(response.ok)await dispatch("notice_sent",{id:n.id});
+    }catch{/* Retry remains scheduled. */}
+  }
+}
+Deno.serve(async req=>{
+  const origin=req.headers.get("origin")||"";
+  const allowed=env("SITE_URL").replace(/\/$/,"").split("/").slice(0,3).join("/");
+  const headers:Record<string,string>={"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow","Referrer-Policy":"no-referrer","Vary":"Origin","Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info","Access-Control-Allow-Methods":"GET, POST, OPTIONS"};
+  if(origin&&origin===allowed)headers["Access-Control-Allow-Origin"]=origin;
+  const json=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers});
+  const fail=(error:string,status=400)=>json({error},status);
+  if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
+  if(origin&&origin!==allowed)return fail("Origen no autoritzat.",403);
+  if(!hmacKey)return fail("El servei encara no està configurat.",503);
+  const op=new URL(req.url).pathname.split("/tutories/")[1]||"";
+  try{
+    if(op==="test-email"){
+      if(req.method!=="POST"||!env("WORKER_SECRET")||req.headers.get("authorization")!=="Bearer "+env("WORKER_SECRET"))return fail("Accés no autoritzat.",403);
+      const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+env("RESEND_API_KEY"),"Content-Type":"application/json"},body:JSON.stringify({from:env("MAIL_FROM"),to:[env("MAIL_TO")],subject:"Prova de correu · Tutories Bonavista",text:"Este és un missatge de prova del sistema de tutories del CEIP Bonavista."})});
+      const result=await response.json().catch(()=>({}));
+      return json(response.ok?{sent:true,id:result.id}:{sent:false,providerStatus:response.status,providerError:result.name||"error"},response.ok?200:502);
+    }
+    if(op==="maintenance"){
+      if(req.method!=="POST"||!env("WORKER_SECRET")||req.headers.get("authorization")!=="Bearer "+env("WORKER_SECRET"))return fail("Accés no autoritzat.",403);
+      await dispatch("maintenance");await processNotices();return json({});
+    }
+    const calendar=op.match(/^calendari\/([A-Za-z0-9_-]{43})\.ics$/);
+    const get=op==="disponibilitat"||op==="docent/agenda"||!!calendar;
+    if(req.method!==(get?"GET":"POST"))return fail("Mètode no disponible.",405);
+    const publicOps=["acces","disponibilitat","cites","consulta-anullacio","anulla","docent/agenda","docent/obertura","docent/anulla","docent/invitacio","docent/calendari"];
+    if(!calendar&&!publicOps.includes(op))return fail("Operació no disponible.",404);
+    const source=(req.headers.get("x-forwarded-for")||"unknown").split(",")[0].trim();
+    const {data:allowedRate,error:rateError}=await database.rpc("tutories_limit",{p_origin:await hash("origin",source),p_operation:calendar?"calendari":op,p_max:op==="consulta-anullacio"||op==="anulla"?10:60});
+    if(rateError||!allowedRate)return fail("Massa intents. Torna-ho a intentar més avant.",429);
+    if(calendar){
+      const events=await dispatch("calendari",{hash:await hash("calendar",calendar[1])});
+      if(events.status)return fail(events.error,events.status);
+      const lines=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//CEIP Bonavista//Tutories//CA","CALSCALE:GREGORIAN","X-WR-CALNAME:Tutories CEIP Bonavista"];
+      for(const event of events)lines.push("BEGIN:VEVENT","UID:"+event.id+"@tutories-bonavista","DTSTAMP:"+iso(event.stamp),"DTSTART:"+iso(event.start),"DTEND:"+iso(event.end),"SUMMARY:Tutoria · núm. "+event.number,"END:VEVENT");
+      lines.push("END:VCALENDAR","");
+      return new Response(lines.join("\r\n"),{headers:{...headers,"Content-Type":"text/calendar; charset=utf-8"}});
+    }
+    const raw=get?"{}":await req.text();
+    if(raw.length>20000)return fail("Petició massa llarga.",413);
+    let body;
+    try{body=JSON.parse(raw)}catch{return fail("Petició incorrecta.")}
+    if(!body||typeof body!=="object"||Array.isArray(body))return fail("Petició incorrecta.");
+    const bearer=(req.headers.get("authorization")||"").replace(/^Bearer /,"");
+    const payload:Record<string,unknown>={};
+    if(op.startsWith("docent/")){
+      const {data,error}=await database.auth.getUser(bearer);
+      if(error||!data.user)return fail("Accés docent no autoritzat.",403);
+      payload.teacher=data.user.id;
+    }
+    if(["disponibilitat","cites"].includes(op))payload.session_hash=await hash("session",bearer);
+    let generated="", receiptSuffix="";
+    if(op==="acces"){
+      if(typeof body.invitation!=="string"||!/^[A-Za-z0-9_-]{43}$/.test(body.invitation))return fail("Obri l’enllaç que t’ha enviat el mestre",401);
+      generated=base64(bytes(32));payload.invitation_hash=await hash("invitation",body.invitation);payload.session_hash=await hash("session",generated);
+    }else if(op==="cites"){
+      if(!uuid(body.key)||!validSlot(body.day,body.time))return fail("El torn no és vàlid.");
+      const student=clean(body.fields?.student).toLocaleUpperCase("ca-ES"),reason=clean(body.fields?.reason);
+      if(!/^\p{L}{1,3}$/u.test(student)||!reason||[...reason].length>160)return fail("Revisa les dades de la reserva.");
+      receiptSuffix=suffix();
+      Object.assign(payload,{key:body.key,day:body.day,time:body.time,student,reason,fingerprint:await hash("request",JSON.stringify([body.day,body.time,student,reason])),code_hash:await hash("code",receiptSuffix),cipher:await encrypt({day:body.day,time:body.time,suffix:receiptSuffix})});
+    }else if(op==="consulta-anullacio"||op==="anulla"){
+      const code=clean(body.code).toUpperCase().replace(/[\s-]/gu,"");
+      const match=code.match(/^([1-9]\d{0,14})([23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{12})$/);
+      if(!match)return fail(invalid,404);
+      payload.number=match[1];payload.code_hash=await hash("code",match[2]);
+    }else if(op==="docent/obertura"){
+      if(!Array.isArray(body.slots)||body.slots.length>62||body.slots.some((s:any)=>!s||!validSlot(s.day,s.time)||typeof s.open!=="boolean"))return fail("Revisa els torns.");
+      payload.slots=body.slots;
+    }else if(op==="docent/anulla"){
+      if(!uuid(body.id)||typeof body.close!=="boolean")return fail("Revisa la cita.");
+      payload.id=body.id;payload.close=body.close;
+    }else if(op==="docent/invitacio"){
+      generated=base64(bytes(32));payload.hash=await hash("invitation",generated);payload.cipher=await encrypt(generated);
+    }else if(op==="docent/calendari"){
+      if(typeof body.active!=="boolean")return fail("Revisa la configuració.");
+      generated=body.active?base64(bytes(32)):"";payload.hash=generated?await hash("calendar",generated):null;
+    }
+    const result=await dispatch(op,payload);
+    if(result?.status)return fail(result.error,result.status);
+    if(op==="acces")return json({token:generated});
+    if(op==="cites"){
+      const receipt=await decrypt(result.cipher);
+      return json({day:receipt.day,time:receipt.time,code:result.number+"-"+receipt.suffix.match(/.{4}/g).join("-")});
+    }
+    if(op==="docent/agenda"){
+      const {invitationCipher,...rest}=result;
+      return json({...rest,invitation:invitationCipher?await decrypt(invitationCipher):null});
+    }
+    if(op==="docent/invitacio")return json({invitation:generated});
+    if(op==="docent/calendari")return json({url:generated?url+"/functions/v1/tutories/calendari/"+generated+".ics":""});
+    return json(result);
+  }catch{return fail("No hem pogut completar la petició. Torna-ho a intentar.",503)}
+});
