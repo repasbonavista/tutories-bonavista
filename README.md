@@ -11,8 +11,8 @@ Amb Node 24 o posterior, executa `npm ci`, `npm test` i `npm run build`. Executa
 1. Crea un projecte independent en una regió europea. Executa la migració de `supabase/migrations` amb el SQL Editor o el CLI.
 2. En Authentication, crea el compte docent; desactiva l’alta pública i configura el missatge OTP amb el marcador `{{ .Token }}`.
 3. En el SQL Editor assigna l’UUID del docent: `update tutories.config set teacher='UUID' where singleton;`.
-4. Configura els secrets de l’Edge Function: `TUTORIES_SECRET` (32 bytes aleatoris codificats en base64url), `WORKER_SECRET` (secret aleatori), `SITE_URL` (adreça final amb barra), `RESEND_API_KEY`, `MAIL_FROM`, `MAIL_TO`. Supabase proporciona les seues claus de servidor. Desplega `tutories` amb verificació JWT de passarel·la desactivada; la funció verifica els permisos per operació.
-5. Programa una crida POST a `/functions/v1/tutories/maintenance` cada minut amb el secret de worker com a Bearer, guardat en Vault. Processa avisos, reintents i neteja.
+4. Configura els secrets de l’Edge Function: `TUTORIES_SECRET` (32 bytes aleatoris codificats en base64url), `WORKER_SECRET` (secret aleatori), `SITE_URL` (adreça final amb barra),  Supabase proporciona les seues claus de servidor. Desplega `tutories` amb verificació JWT de passarel·la desactivada; la funció verifica els permisos per operació.
+5. Configura SMTP d’iCloud en Supabase Auth (smtp.mail.me.com, port 587) i els secrets de GitHub Actions `SMTP_EMAIL`, `SMTP_PASSWORD` i `WORKER_SECRET`. El flux Avisos de tutories envia correu amb SMTP, gestiona els reintents i la neteja cada cinc minuts. Executa’l manualment amb l’opció de prova. SMTP pot repetir un missatge si la connexió es perd després de l’acceptació i abans de marcar l’avís; el Message-ID és estable.
 6. Acorda amb el centre els terminis de conservació i el text informatiu. Assigna `retention_days` i només després de validar els permisos i l’accés posa `enabled=true` en la fila de configuració.
 7. Configura les variables públiques de GitHub Actions `VITE_SUPABASE_URL` i `VITE_SUPABASE_PUBLISHABLE_KEY` i tria GitHub Actions en Settings → Pages. Executa manualment el flux de desplegament.
 

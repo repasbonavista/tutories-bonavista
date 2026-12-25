@@ -42,19 +42,6 @@ const invalid="No hem pogut validar el codi. Revisa’l o contacta amb el mestre
 const validSlot=(day:unknown,time:unknown)=>typeof day==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(day)&&!Number.isNaN(Date.parse(day+"T12:00Z"))&&new Date(day+"T12:00Z").toISOString().slice(0,10)===day&&new Date(day+"T12:00Z").getUTCDay()===4&&["14:00","14:30"].includes(String(time));
 const uuid=(value:unknown)=>typeof value==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 const iso=(value:string)=>new Date(value).toISOString().replace(/[-:]/g,"").replace(/\.\d{3}Z$/,"Z");
-async function processNotices(){
-  const apiKey=env("RESEND_API_KEY"),from=env("MAIL_FROM"),to=env("MAIL_TO");
-  if(!apiKey||!from||!to)return;
-  const notices=await dispatch("notice_claim");
-  for(const n of notices){
-    try{
-      const day=new Intl.DateTimeFormat("ca-ES",{day:"numeric",month:"long",timeZone:"UTC"}).format(new Date(n.day+"T12:00Z"));
-      const change=n.kind==="confirmed"?"confirmada":"anul·lada";
-      const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+apiKey,"Content-Type":"application/json","Idempotency-Key":"tutories-"+n.id},body:JSON.stringify({from,to:[to],subject:"Tutoria "+change+" · "+day+" · "+n.time,text:"Tutoria núm. "+n.number+" "+change+".\n"+day+" · "+n.time+" – "+(n.time==="14:00"?"14:30":"15:00")+"\n"+env("SITE_URL")+"#/docent"})});
-      if(response.ok)await dispatch("notice_sent",{id:n.id});
-    }catch{/* Retry remains scheduled. */}
-  }
-}
 Deno.serve(async req=>{
   const origin=req.headers.get("origin")||"";
   const allowed=env("SITE_URL").replace(/\/$/,"").split("/").slice(0,3).join("/");
@@ -67,15 +54,14 @@ Deno.serve(async req=>{
   if(!hmacKey)return fail("El servei encara no està configurat.",503);
   const op=new URL(req.url).pathname.split("/tutories/")[1]||"";
   try{
-    if(op==="test-email"){
+    if(["maintenance","notice-claim","notice-sent"].includes(op)){
       if(req.method!=="POST"||!env("WORKER_SECRET")||req.headers.get("authorization")!=="Bearer "+env("WORKER_SECRET"))return fail("Accés no autoritzat.",403);
-      const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+env("RESEND_API_KEY"),"Content-Type":"application/json"},body:JSON.stringify({from:env("MAIL_FROM"),to:[env("MAIL_TO")],subject:"Prova de correu · Tutories Bonavista",text:"Este és un missatge de prova del sistema de tutories del CEIP Bonavista."})});
-      const result=await response.json().catch(()=>({}));
-      return json(response.ok?{sent:true,id:result.id}:{sent:false,providerStatus:response.status,providerError:result.name||"error"},response.ok?200:502);
-    }
-    if(op==="maintenance"){
-      if(req.method!=="POST"||!env("WORKER_SECRET")||req.headers.get("authorization")!=="Bearer "+env("WORKER_SECRET"))return fail("Accés no autoritzat.",403);
-      await dispatch("maintenance");await processNotices();return json({});
+      if(op==="maintenance"){await dispatch("maintenance");return json({});}
+      if(op==="notice-claim")return json(await dispatch("notice_claim"));
+      const body=await req.json();
+      if(!uuid(body.id))return fail("Avís no vàlid.");
+      await dispatch("notice_sent",{id:body.id});
+      return json({});
     }
     const calendar=op.match(/^calendari\/([A-Za-z0-9_-]{43})\.ics$/);
     const get=op==="disponibilitat"||op==="docent/agenda"||!!calendar;

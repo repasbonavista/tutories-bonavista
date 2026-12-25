@@ -1,0 +1,29 @@
+name: Avisos de tutories
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+    inputs:
+      test:
+        description: Envia un correu de prova
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: tutories-notices
+  cancel-in-progress: false
+jobs:
+  mail:
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/send_notices.py ${{ inputs.test && '--test' || '' }}
+        env:
+          SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          SITE_URL: https://repasbonavista.github.io/tutories-bonavista/
+          WORKER_SECRET: ${{ secrets.WORKER_SECRET }}
+          SMTP_EMAIL: ${{ secrets.SMTP_EMAIL }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
