@@ -28,7 +28,7 @@ async function decrypt(cipher:string){
 }
 async function dispatch(op:string,p:Record<string,unknown>={}){
   const {data,error}=await database.rpc("tutories_dispatch",{p_op:op,p});
-  if(error)throw Error("database");
+  if(error)throw Error("database:"+(/^[A-Z0-9]{5}$/.test(error.code||"")?error.code:"unknown"));
   return data;
 }
 const alphabet="23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -53,6 +53,7 @@ Deno.serve(async req=>{
   if(origin&&origin!==allowed)return fail("Origen no autoritzat.",403);
   if(!hmacKey)return fail("El servei encara no està configurat.",503);
   const op=new URL(req.url).pathname.split("/tutories/")[1]||"";
+  let stage="initial";
   try{
     if(["maintenance","notice-claim","notice-sent"].includes(op)){
       if(req.method!=="POST"||!env("WORKER_SECRET")||req.headers.get("authorization")!=="Bearer "+env("WORKER_SECRET"))return fail("Accés no autoritzat.",403);
@@ -114,24 +115,24 @@ Deno.serve(async req=>{
       if(!uuid(body.id)||typeof body.close!=="boolean")return fail("Revisa la cita.");
       payload.id=body.id;payload.close=body.close;
     }else if(op==="docent/invitacio"){
-      generated=base64(bytes(32));payload.hash=await hash("invitation",generated);payload.cipher=await encrypt(generated);
+      stage="invitation-encryption";generated=base64(bytes(32));payload.hash=await hash("invitation",generated);payload.cipher=await encrypt(generated);
     }else if(op==="docent/calendari"){
       if(typeof body.active!=="boolean")return fail("Revisa la configuració.");
       generated=body.active?base64(bytes(32)):"";payload.hash=generated?await hash("calendar",generated):null;
     }
-    const result=await dispatch(op,payload);
+    stage="dispatch";const result=await dispatch(op,payload);
     if(result?.status)return fail(result.error,result.status);
     if(op==="acces")return json({token:generated});
     if(op==="cites"){
-      const receipt=await decrypt(result.cipher);
+      stage="receipt-decrypt";const receipt=await decrypt(result.cipher);
       return json({day:receipt.day,time:receipt.time,code:result.number+"-"+receipt.suffix.match(/.{4}/g).join("-")});
     }
     if(op==="docent/agenda"){
-      const {invitationCipher,...rest}=result;
+      stage="agenda-decrypt";const {invitationCipher,...rest}=result;
       return json({...rest,invitation:invitationCipher?await decrypt(invitationCipher):null});
     }
     if(op==="docent/invitacio")return json({invitation:generated});
     if(op==="docent/calendari")return json({url:generated?url+"/functions/v1/tutories/calendari/"+generated+".ics":""});
     return json(result);
-  }catch{return fail("No hem pogut completar la petició. Torna-ho a intentar.",503)}
+  }catch(error){const kind=error instanceof Error?error.name:"unknown";const db=error instanceof Error&&/^database:[A-Z0-9]{5}$/.test(error.message)?error.message:"";console.error("tutories",stage,kind,db);return fail("No hem pogut completar la petició. Torna-ho a intentar.",503)}
 });
