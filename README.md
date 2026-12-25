@@ -9,7 +9,7 @@ Amb Node 24 o posterior, executa `npm ci`, `npm test` i `npm run build`. Executa
 ## Configuració de Supabase
 
 1. Crea un projecte independent en una regió europea. Executa la migració de `supabase/migrations` amb el SQL Editor o el CLI.
-2. En Authentication, crea el compte docent; desactiva l’alta pública i configura el missatge OTP amb el marcador `{{ .Token }}`.
+2. En Authentication, crea el compte docent; desactiva l’alta pública i establix una contrasenya segura que el mestre puga guardar al seu gestor de contrasenyes.
 3. En el SQL Editor assigna l’UUID del docent: `update tutories.config set teacher='UUID' where singleton;`.
 4. Configura els secrets de l’Edge Function: `TUTORIES_SECRET` (32 bytes aleatoris codificats en base64url), `WORKER_SECRET` (secret aleatori), `SITE_URL` (adreça final amb barra),  Supabase proporciona les seues claus de servidor. Desplega `tutories` amb verificació JWT de passarel·la desactivada; la funció verifica els permisos per operació.
 5. Configura SMTP d’iCloud en Supabase Auth (smtp.mail.me.com, port 587) i els secrets de GitHub Actions `SMTP_EMAIL`, `SMTP_PASSWORD` i `WORKER_SECRET`. El flux Avisos de tutories envia correu amb SMTP, gestiona els reintents i la neteja cada cinc minuts. Executa’l manualment amb l’opció de prova. SMTP pot repetir un missatge si la connexió es perd després de l’acceptació i abans de marcar l’avís; el Message-ID és estable.
@@ -20,8 +20,8 @@ No guardes secrets ni codis en el repositori o en variables públiques.
 
 ## Guia docent
 
-Entra amb el correu autoritzat i el codi OTP. Obri els dijous i torns desitjats. En Configuració genera l’enllaç familiar i copia’l pel canal habitual. Consulta les cites i anul·la-les si cal, avisant la família. Activa i copia la subscripció d’Apple Calendar; afegix-la com a calendari subscrit d’iCloud. L’actualització pot tardar. En cas de pèrdua del comprovant, comprova la petició de la família i anul·la la cita des del panell.
+Entra amb el correu autoritzat i la contrasenya. Obri els dijous i torns desitjats. En Configuració genera l’enllaç familiar i copia’l pel canal habitual. Consulta les cites i anul·la-les si cal, avisant la família. Activa i copia la subscripció d’Apple Calendar; afegix-la com a calendari subscrit d’iCloud. L’actualització pot tardar. En cas de pèrdua del comprovant, comprova la petició de la família i anul·la la cita des del panell.
 
 ## Verificació
 
-Les proves locals comproven la normalització del codi, els motius i els dijous. Les proves de concurrència, permisos, correu, subscripció Apple i dispositius mòbils reals estan pendents de l’entorn configurat. No habilites l’accés de famílies fins a completar-les.
+Les proves locals de normalització del codi, motiu i dijous han passat. La prova transaccional `tests/acceptance.sql` ha passat en Supabase: permisos, conflicte de torn, reintent, numeració, anul·lació, revocació, avisos i hora UTC d’hivern i estiu. Les dades fictícies s’han revertit. El correu SMTP de prova ha sigut rebut. Queden pendents la prova simultània amb dos dispositius, el recorregut familiar i docent en el navegador i la subscripció en un dispositiu Apple real. No habilites l’accés de famílies fins a completar-les.
