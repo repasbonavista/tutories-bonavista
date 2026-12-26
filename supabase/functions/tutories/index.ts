@@ -42,6 +42,21 @@ const invalid="No hem pogut validar el codi. Revisa’l o contacta amb el mestre
 const validSlot=(day:unknown,time:unknown)=>typeof day==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(day)&&!Number.isNaN(Date.parse(day+"T12:00Z"))&&new Date(day+"T12:00Z").toISOString().slice(0,10)===day&&new Date(day+"T12:00Z").getUTCDay()===4&&["14:00","14:30"].includes(String(time));
 const uuid=(value:unknown)=>typeof value==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 const iso=(value:string)=>new Date(value).toISOString().replace(/[-:]/g,"").replace(/\.\d{3}Z$/,"Z");
+// Ask the mail workflow to run immediately; its periodic schedule also retries.
+async function kickNotices(){
+  const token=env("GITHUB_ACTIONS_TOKEN");
+  const repository=env("GITHUB_REPOSITORY");
+  if(!token||!repository||!/^[-\w.]+\/[-\w.]+$/.test(repository))return;
+  try{
+    const response=await fetch("https://api.github.com/repos/"+repository+"/actions/workflows/notices.yml/dispatches",{
+      method:"POST",
+      headers:{Authorization:"Bearer "+token,Accept:"application/vnd.github+json","Content-Type":"application/json","X-GitHub-Api-Version":"2026-03-10"},
+      body:JSON.stringify({ref:"main",inputs:{test:"false"}}),
+      signal:AbortSignal.timeout(5000),
+    });
+    if(!response.ok)console.error("tutories notice trigger",response.status);
+  }catch{console.error("tutories notice trigger unavailable")}
+}
 Deno.serve(async req=>{
   const origin=req.headers.get("origin")||"";
   const allowed=env("SITE_URL").replace(/\/$/,"").split("/").slice(0,3).join("/");
@@ -122,6 +137,7 @@ Deno.serve(async req=>{
     }
     stage="dispatch";const result=await dispatch(op,payload);
     if(result?.status)return fail(result.error,result.status);
+    if(["cites","anulla","docent/anulla"].includes(op))await kickNotices();
     if(op==="acces")return json({token:generated});
     if(op==="cites"){
       stage="receipt-decrypt";const receipt=await decrypt(result.cipher);
