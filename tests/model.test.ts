@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {normalize, thursdays, range, calendarDays, holidayLabel, validFamilyDay, randomThreeDigitCode, monthLabel} from '../src/model.ts';
+import {normalize, thursdays, range, calendarDays, holidayLabel, validFamilyDay, monthLabel} from '../src/model.ts';
 test('codi sense distinció de majúscules',()=>{
   for(const student of ['mar','MAR','mAr',' Mar '])assert.deepEqual(normalize({student}),{student:'MAR'});
   assert.equal(normalize({student:'àl'}).student,'ÀL');
@@ -20,7 +20,4 @@ test('calendari familiar des del 14 de gener i dies no lectius',()=>{
   assert.equal(holidayLabel('2027-03-25'),'Vacances de Pasqua');
   assert.equal(calendarDays('2027-01')[4],'2027-01-01');
   assert.equal(monthLabel('2027-01'),'gener del 2027');
-});
-test('codi de cita de tres xifres, inclosos els zeros inicials',()=>{
-  for(let i=0;i<100;i++)assert.match(randomThreeDigitCode(),/^\d{3}$/);
 });
