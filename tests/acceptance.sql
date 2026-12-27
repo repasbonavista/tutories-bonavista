@@ -39,7 +39,7 @@ begin
     jsonb_build_object('day',day_test,'time','14:30','open',false),
     jsonb_build_object('day',old_day,'time','14:00','open',true))))='{}'::jsonb;
   request=jsonb_build_object('key',slot_key,'session_hash',session_one,'day',day_test,'time','14:00',
-    'student','MAR','reason','Prova fictícia','fingerprint','test-fingerprint','code_hash',code_one,'cipher','test-cipher');
+    'student','MAR','fingerprint','test-fingerprint','code_hash',code_one,'cipher','test-cipher');
   assert (public.tutories_dispatch('cites',request||jsonb_build_object('time','14:30'))->>'status')::int=409;
   assert (public.tutories_dispatch('cites',request||jsonb_build_object('day',old_day))->>'status')::int=409;
   response=public.tutories_dispatch('cites',request);
@@ -79,7 +79,7 @@ begin
   -- Exacta limitació de la conservació i neteja de comprovants recuperables.
   insert into tutories.slots(day,time,open) values(expired_day,'14:00',false);
   update tutories.counter set number=number+1 where singleton returning number into expired_number;
-  insert into tutories.appointments(number,day,time,student,reason,code_hash,cancelled_at,actor)
+  insert into tutories.appointments(number,day,time,student,code_hash,cancelled_at,actor)
     values(expired_number,expired_day,'14:00','ZZZ','Dades fictícies antigues',gen_random_uuid()::text,
     now()-interval '31 days','teacher') returning id into expired_id;
   insert into tutories.notices(appointment,kind) values(expired_id,'cancelled');

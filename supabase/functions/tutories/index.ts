@@ -90,7 +90,7 @@ Deno.serve(async req=>{
     if(calendar){
       const events=await dispatch("calendari",{hash:await hash("calendar",calendar[1])});
       if(events.status)return fail(events.error,events.status);
-      const lines=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//CEIP Bonavista//Tutories//CA","CALSCALE:GREGORIAN","X-WR-CALNAME:Tutories CEIP Bonavista"];
+      const lines=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Tutories//CA","CALSCALE:GREGORIAN","X-WR-CALNAME:Tutories"];
       for(const event of events)lines.push("BEGIN:VEVENT","UID:"+event.id+"@tutories-bonavista","DTSTAMP:"+iso(event.stamp),"DTSTART:"+iso(event.start),"DTEND:"+iso(event.end),"SUMMARY:Tutoria · núm. "+event.number,"END:VEVENT");
       lines.push("END:VCALENDAR","");
       return new Response(lines.join("\r\n"),{headers:{...headers,"Content-Type":"text/calendar; charset=utf-8"}});
@@ -114,10 +114,10 @@ Deno.serve(async req=>{
       generated=base64(bytes(32));payload.invitation_hash=await hash("invitation",body.invitation);payload.session_hash=await hash("session",generated);
     }else if(op==="cites"){
       if(!uuid(body.key)||!validSlot(body.day,body.time))return fail("El torn no és vàlid.");
-      const student=clean(body.fields?.student).toLocaleUpperCase("ca-ES"),reason=clean(body.fields?.reason);
-      if(!/^\p{L}{1,3}$/u.test(student)||!reason||[...reason].length>160)return fail("Revisa les dades de la reserva.");
+      const student=clean(body.fields?.student).toLocaleUpperCase("ca-ES");
+      if(!/^\p{L}{1,3}$/u.test(student))return fail("Revisa el codi de l’alumne o alumna.");
       receiptSuffix=suffix();
-      Object.assign(payload,{key:body.key,day:body.day,time:body.time,student,reason,fingerprint:await hash("request",JSON.stringify([body.day,body.time,student,reason])),code_hash:await hash("code",receiptSuffix),cipher:await encrypt({day:body.day,time:body.time,suffix:receiptSuffix})});
+      Object.assign(payload,{key:body.key,day:body.day,time:body.time,student,fingerprint:await hash("request",JSON.stringify([body.day,body.time,student])),code_hash:await hash("code",receiptSuffix),cipher:await encrypt({day:body.day,time:body.time,suffix:receiptSuffix})});
     }else if(op==="consulta-anullacio"||op==="anulla"){
       const code=clean(body.code).toUpperCase().replace(/[\s-]/gu,"");
       const match=code.match(/^([1-9]\d{0,14})([23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{12})$/);

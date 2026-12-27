@@ -38,7 +38,7 @@ def calendar_card(notice):
     return "\r\n".join([
         "BEGIN:VCALENDAR",
         "VERSION:2.0",
-        "PRODID:-//CEIP Bonavista//Tutories//CA",
+        "PRODID:-//Tutories//CA",
         "CALSCALE:GREGORIAN",
         "METHOD:PUBLISH",
         "BEGIN:VEVENT",
@@ -65,14 +65,14 @@ def attach_calendar(msg, notice):
 
 def message_for(notice=None):
     msg = email.message.EmailMessage()
-    msg["From"] = "Tutories Bonavista <" + os.environ["SMTP_EMAIL"] + ">"
+    msg["From"] = "Tutories <" + os.environ["SMTP_EMAIL"] + ">"
     msg["To"] = os.environ["SMTP_EMAIL"]
     if notice is None:
         now = datetime.datetime.now(ZoneInfo("Europe/Madrid"))
         day = now.date() + datetime.timedelta(days=(3 - now.weekday()) % 7 or 7)
-        msg["Subject"] = "Prova de targeta de calendari · Tutories Bonavista"
+        msg["Subject"] = "Prova de targeta de calendari · Tutories"
         msg.set_content(
-            "Este és un missatge de prova del sistema de tutories del CEIP Bonavista.\n"
+            "Este és un missatge de prova del sistema de tutories.\n"
             "Obri la targeta adjunta per a triar si vols afegir-la al teu calendari."
         )
         attach_calendar(msg, {

@@ -1,6 +1,6 @@
-# Tutories Bonavista
+# Tutories amb les famílies
 
-Aplicació independent en valencià. Les famílies reserven amb el codi de l’alumne i un motiu breu. El dia i l’hora es trien abans d’omplir el formulari.
+Aplicació independent en valencià. Les famílies reserven amb el codi de l’alumne. El dia i l’hora es trien abans d’omplir el formulari.
 
 ## Desenvolupament
 
@@ -24,4 +24,4 @@ Entra amb el correu autoritzat i la contrasenya. Obri els dijous i torns desitja
 
 ## Verificació
 
-Les proves locals de normalització del codi, motiu i dijous han passat. La prova transaccional `tests/acceptance.sql` ha passat en Supabase: permisos, conflicte de torn, reintent, numeració, anul·lació, revocació, avisos i hora UTC d’hivern i estiu. Les dades fictícies s’han revertit. El correu SMTP de prova ha sigut rebut. Les proves de l’adjunt iCalendar comproven el tipus MIME i la conversió horària. En la web publicada, una reserva fictícia amb codi mixt es va confirmar; el sistema va enviar l’avís de reserva al primer intent i el calendari iCalendar va retornar l’esdeveniment a les 14:00 locals. La subscripció s’ha comprovat en Calendari d’Apple amb l’hora local correcta. Una segona família ha vist el torn ocupat sense cap dada privada; l’anul·lació des de la web també ha funcionat. Una segona reserva fictícia ha iniciat GitHub Actions automàticament i ha enviat la notificació amb la targeta de calendari. Les dues cites fictícies s’han anul·lat, els 40 torns han quedat lliures i els quatre avisos figuren enviats al primer intent. Queda pendent la prova simultània amb dos dispositius i l’acord sobre el termini i el text informatiu de protecció de dades. L’accés de famílies queda tancat fins a l’acord.
+Les proves locals de normalització del codi i els dijous han passat. La prova transaccional `tests/acceptance.sql` ha passat en Supabase: permisos, conflicte de torn, reintent, numeració, anul·lació, revocació, avisos i hora UTC d’hivern i estiu. Les dades fictícies s’han revertit. El correu SMTP de prova ha sigut rebut. Les proves de l’adjunt iCalendar comproven el tipus MIME i la conversió horària. En la web publicada, una reserva fictícia amb codi mixt es va confirmar; el sistema va enviar l’avís de reserva al primer intent i el calendari iCalendar va retornar l’esdeveniment a les 14:00 locals. La subscripció s’ha comprovat en Calendari d’Apple amb l’hora local correcta. Una segona família ha vist el torn ocupat sense cap dada privada; l’anul·lació des de la web també ha funcionat. Una segona reserva fictícia ha iniciat GitHub Actions automàticament i ha enviat la notificació amb la targeta de calendari. Les dues cites fictícies s’han anul·lat, els 40 torns han quedat lliures i els quatre avisos figuren enviats al primer intent. Queda pendent la prova simultània amb dos dispositius i l’acord sobre el termini i el text informatiu de protecció de dades. L’accés de famílies queda tancat fins a l’acord.
