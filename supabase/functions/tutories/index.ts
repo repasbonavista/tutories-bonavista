@@ -108,7 +108,7 @@ Deno.serve(async req=>{
       payload.teacher=data.user.id;
     }
     if(["disponibilitat","cites"].includes(op))payload.session_hash=await hash("session",bearer);
-    let generated="", receiptSuffix="";
+    let generated="", receiptSuffix="", receiptStudent="";
     if(op==="acces"){
       if(typeof body.invitation!=="string"||!/^[A-Za-z0-9_-]{43}$/.test(body.invitation))return fail("Obri l’enllaç que t’ha enviat el mestre",401);
       generated=base64(bytes(32));payload.invitation_hash=await hash("invitation",body.invitation);payload.session_hash=await hash("session",generated);
@@ -116,15 +116,15 @@ Deno.serve(async req=>{
       if(!uuid(body.key)||!validSlot(body.day,body.time))return fail("El torn no és vàlid.");
       const student=clean(body.fields?.student).toLocaleUpperCase("ca-ES");
       if(!/^\p{L}{1,3}$/u.test(student))return fail("Revisa el codi de l’alumne o alumna.");
-      receiptSuffix=suffix();
-      Object.assign(payload,{key:body.key,day:body.day,time:body.time,student,fingerprint:await hash("request",JSON.stringify([body.day,body.time,student])),code_hash:await hash("code",receiptSuffix),cipher:await encrypt({day:body.day,time:body.time,suffix:receiptSuffix})});
+      receiptSuffix=suffix();receiptStudent=student;
+      Object.assign(payload,{key:body.key,day:body.day,time:body.time,student,fingerprint:await hash("request",JSON.stringify([body.day,body.time,student])),code_hash:await hash("code",receiptSuffix),cipher:await encrypt({day:body.day,time:body.time,suffix:receiptSuffix,student})});
     }else if(op==="consulta-anullacio"||op==="anulla"){
-      const code=clean(body.code).toUpperCase().replace(/[\s-]/gu,"");
-      if(/^\d{3}$/.test(code))payload.code_hash=await hash("code",code);
-      else{
-        const match=code.match(/^([1-9]\d{0,14})([A-Z2-9]{12})$/);
-        if(!match)return fail(invalid,404);
-        payload.number=match[1];payload.code_hash=await hash("code",match[2]);
+      const student=clean(body.code).normalize("NFC").toLocaleUpperCase("ca-ES");
+      if(!/^\p{L}{3}$/u.test(student))return fail("Escriu les tres primeres lletres del nom de l’alumne o alumna.");
+      payload.student=student;
+      if(op==="anulla"){
+        if(!Number.isSafeInteger(body.number)||body.number<1)return fail("Tria la cita que vols anul·lar.");
+        payload.number=body.number;
       }
     }else if(op==="docent/obertura"){
       if(!Array.isArray(body.slots)||body.slots.length>62||body.slots.some((s:any)=>!s||!validSlot(s.day,s.time)||typeof s.open!=="boolean"))return fail("Revisa els torns.");
@@ -147,7 +147,7 @@ Deno.serve(async req=>{
       try{result=await dispatch(op,payload);break}
       catch(error){
         if(op!=="cites"||!(error instanceof Error&&error.message==="database:23505")||attempt>=19)throw error;
-        receiptSuffix=suffix();payload.code_hash=await hash("code",receiptSuffix);payload.cipher=await encrypt({day:body.day,time:body.time,suffix:receiptSuffix});
+        receiptSuffix=suffix();payload.code_hash=await hash("code",receiptSuffix);payload.cipher=await encrypt({day:body.day,time:body.time,suffix:receiptSuffix,student:receiptStudent});
       }
     }
     if(result?.status)return fail(result.error,result.status);
@@ -156,7 +156,7 @@ Deno.serve(async req=>{
     if(op==="acces")return json({token:generated});
     if(op==="cites"){
       stage="receipt-decrypt";const receipt=await decrypt(result.cipher);
-      return json({day:receipt.day,time:receipt.time,code:receipt.suffix});
+      return json({day:receipt.day,time:receipt.time,code:receipt.student});
     }
     if(op==="docent/agenda"){
       stage="agenda-decrypt";const {invitationCipher,...rest}=result;
