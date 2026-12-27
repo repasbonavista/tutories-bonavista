@@ -18,5 +18,5 @@ async function request(path:string,body?:unknown,teacher=false, retry=true):Prom
   if(!response.ok)throw new ApiError(data.error,response.status);
   return data;
 }
-export async function access(value:string){invitation=value;familyToken='';const data=await request('acces',{invitation:value});familyToken=data.token;}
+export async function access(value:string){invitation=value;familyToken='';const data=await request('acces',{invitation:value});familyToken=data.token;return data;}
 export const api=request;

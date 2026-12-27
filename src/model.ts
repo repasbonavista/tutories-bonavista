@@ -1,4 +1,5 @@
 export type Slot = { day:string; time:string; open?:boolean; status:'Disponible'|'Reservada'|'No disponible' };
+export type PrivacyNotice = { days:number; notice:string };
 export type Fields = { student:string; reason:string };
 export type Receipt = { day:string; time:string; code:string };
 export type Appointment = Slot & Fields & { id:string; number:number };

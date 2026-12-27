@@ -82,7 +82,7 @@ Deno.serve(async req=>{
     const calendar=op.match(/^calendari\/([A-Za-z0-9_-]{43})\.ics$/);
     const get=op==="disponibilitat"||op==="docent/agenda"||!!calendar;
     if(req.method!==(get?"GET":"POST"))return fail("Mètode no disponible.",405);
-    const publicOps=["acces","disponibilitat","cites","consulta-anullacio","anulla","docent/agenda","docent/obertura","docent/anulla","docent/invitacio","docent/calendari"];
+    const publicOps=["acces","disponibilitat","cites","consulta-anullacio","anulla","docent/agenda","docent/obertura","docent/anulla","docent/invitacio","docent/calendari","docent/acces"];
     if(!calendar&&!publicOps.includes(op))return fail("Operació no disponible.",404);
     const source=(req.headers.get("x-forwarded-for")||"unknown").split(",")[0].trim();
     const {data:allowedRate,error:rateError}=await database.rpc("tutories_limit",{p_origin:await hash("origin",source),p_operation:calendar?"calendari":op,p_max:op==="consulta-anullacio"||op==="anulla"?10:60});
@@ -131,6 +131,9 @@ Deno.serve(async req=>{
       payload.id=body.id;payload.close=body.close;
     }else if(op==="docent/invitacio"){
       stage="invitation-encryption";generated=base64(bytes(32));payload.hash=await hash("invitation",generated);payload.cipher=await encrypt(generated);
+    }else if(op==="docent/acces"){
+      if(typeof body.active!=="boolean")return fail("Revisa la configuració.");
+      payload.active=body.active;
     }else if(op==="docent/calendari"){
       if(typeof body.active!=="boolean")return fail("Revisa la configuració.");
       generated=body.active?base64(bytes(32)):"";payload.hash=generated?await hash("calendar",generated):null;
@@ -138,7 +141,7 @@ Deno.serve(async req=>{
     stage="dispatch";const result=await dispatch(op,payload);
     if(result?.status)return fail(result.error,result.status);
     if(["cites","anulla","docent/anulla"].includes(op))await kickNotices();
-    if(op==="acces")return json({token:generated});
+    if(op==="acces")return json({token:generated,privacy:result.privacy});
     if(op==="cites"){
       stage="receipt-decrypt";const receipt=await decrypt(result.cipher);
       return json({day:receipt.day,time:receipt.time,code:result.number+"-"+receipt.suffix.match(/.{4}/g).join("-")});
