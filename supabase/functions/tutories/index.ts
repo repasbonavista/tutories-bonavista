@@ -31,14 +31,14 @@ async function dispatch(op:string,p:Record<string,unknown>={}){
   if(error)throw Error("database:"+(/^[A-Z0-9]{5}$/.test(error.code||"")?error.code:"unknown"));
   return data;
 }
-const alphabet="23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 function suffix(){
-  let result="";
-  while(result.length<12){for(const b of bytes(16)){if(b<Math.floor(256/alphabet.length)*alphabet.length)result+=alphabet[b%alphabet.length];if(result.length===12)break}}
-  return result;
+  let value:number;
+  do{value=new DataView(bytes(2).buffer).getUint16(0)}while(value>=65000);
+  return String(value%1000).padStart(3,"0");
 }
 const clean=(value:unknown)=>typeof value==="string"?value.normalize("NFC").trim().replace(/\s+/gu," "):"";
 const invalid="No hem pogut validar el codi. Revisa’l o contacta amb el mestre";
+const familyDateAllowed=(day:string)=>day>="2027-01-14"&&day!=="2027-03-11"&&!(day>="2027-03-16"&&day<="2027-03-19")&&!(day>="2027-03-25"&&day<="2027-04-05");
 const validSlot=(day:unknown,time:unknown)=>typeof day==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(day)&&!Number.isNaN(Date.parse(day+"T12:00Z"))&&new Date(day+"T12:00Z").toISOString().slice(0,10)===day&&new Date(day+"T12:00Z").getUTCDay()===4&&["14:00","14:30"].includes(String(time));
 const uuid=(value:unknown)=>typeof value==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 const iso=(value:string)=>new Date(value).toISOString().replace(/[-:]/g,"").replace(/\.\d{3}Z$/,"Z");
@@ -120,9 +120,12 @@ Deno.serve(async req=>{
       Object.assign(payload,{key:body.key,day:body.day,time:body.time,student,fingerprint:await hash("request",JSON.stringify([body.day,body.time,student])),code_hash:await hash("code",receiptSuffix),cipher:await encrypt({day:body.day,time:body.time,suffix:receiptSuffix})});
     }else if(op==="consulta-anullacio"||op==="anulla"){
       const code=clean(body.code).toUpperCase().replace(/[\s-]/gu,"");
-      const match=code.match(/^([1-9]\d{0,14})([23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{12})$/);
-      if(!match)return fail(invalid,404);
-      payload.number=match[1];payload.code_hash=await hash("code",match[2]);
+      if(/^\d{3}$/.test(code))payload.code_hash=await hash("code",code);
+      else{
+        const match=code.match(/^([1-9]\d{0,14})([A-Z2-9]{12})$/);
+        if(!match)return fail(invalid,404);
+        payload.number=match[1];payload.code_hash=await hash("code",match[2]);
+      }
     }else if(op==="docent/obertura"){
       if(!Array.isArray(body.slots)||body.slots.length>62||body.slots.some((s:any)=>!s||!validSlot(s.day,s.time)||typeof s.open!=="boolean"))return fail("Revisa els torns.");
       payload.slots=body.slots;
@@ -138,13 +141,22 @@ Deno.serve(async req=>{
       if(typeof body.active!=="boolean")return fail("Revisa la configuració.");
       generated=body.active?base64(bytes(32)):"";payload.hash=generated?await hash("calendar",generated):null;
     }
-    stage="dispatch";const result=await dispatch(op,payload);
+    if(op==="cites"&&!familyDateAllowed(body.day))return fail("Esta data no està disponible per a reservar.",409);
+    stage="dispatch";let result:any;
+    for(let attempt=0;;attempt++){
+      try{result=await dispatch(op,payload);break}
+      catch(error){
+        if(op!=="cites"||!(error instanceof Error&&error.message==="database:23505")||attempt>=19)throw error;
+        receiptSuffix=suffix();payload.code_hash=await hash("code",receiptSuffix);payload.cipher=await encrypt({day:body.day,time:body.time,suffix:receiptSuffix});
+      }
+    }
     if(result?.status)return fail(result.error,result.status);
+    if(op==="disponibilitat")result=result.filter((slot:any)=>familyDateAllowed(slot.day));
     if(["cites","anulla","docent/anulla"].includes(op))await kickNotices();
-    if(op==="acces")return json({token:generated,privacy:result.privacy});
+    if(op==="acces")return json({token:generated});
     if(op==="cites"){
       stage="receipt-decrypt";const receipt=await decrypt(result.cipher);
-      return json({day:receipt.day,time:receipt.time,code:result.number+"-"+receipt.suffix.match(/.{4}/g).join("-")});
+      return json({day:receipt.day,time:receipt.time,code:receipt.suffix});
     }
     if(op==="docent/agenda"){
       stage="agenda-decrypt";const {invitationCipher,...rest}=result;
